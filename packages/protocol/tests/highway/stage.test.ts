@@ -4,6 +4,7 @@ import fs, { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
+import { createFileSymlinkOrSkip } from '../../../../tools/test-filesystem.mjs';
 
 const stageRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'sl-proto-stage-root-'));
 const tmpdir = vi.spyOn(os, 'tmpdir').mockReturnValue(stageRoot);
@@ -321,11 +322,11 @@ describe('stageSourceToDisk — local files', () => {
         expect(await fsp.readFile(staged.filePath)).toEqual(Buffer.from([0x00, 0x00, 0x00, 0x18]));
     });
 
-    it('resolves a symlink target but keeps the symlink basename and extension', async () => {
+    it('resolves a symlink target but keeps the symlink basename and extension', async (context) => {
         const target = path.join(scratch, 'blob-real.bin');
         const linkPath = path.join(scratch, 'alias.mov');
         await fsp.writeFile(target, Buffer.from([0x6d, 0x6f, 0x6f, 0x76]));
-        await fsp.symlink(target, linkPath);
+        createFileSymlinkOrSkip(target, linkPath, (reason) => context.skip(reason));
         const staged = hold(await stageSourceToDisk(linkPath, 64));
         expect(staged.fileName).toBe('alias.mov');
         expectStagedPath(staged.filePath, '.mov');

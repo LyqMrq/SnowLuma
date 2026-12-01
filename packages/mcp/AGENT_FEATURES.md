@@ -214,6 +214,14 @@ new private directory for the new configuration and retain the old history.
 Credentials are not stored in the scope record, but task results can contain
 private account data and should be protected accordingly.
 
+Close the client's stdio input to request graceful shutdown on every platform.
+On POSIX, SIGINT/SIGTERM also run durable task cleanup before protocol shutdown.
+On Windows, Node's `process.kill(pid, 'SIGTERM')` forcibly terminates the process;
+it cannot run JavaScript signal handlers or promise immediate lease removal.
+The next startup recovers a dead owner's lease and marks interrupted work with
+an unknown remote outcome without replaying it. A surviving live owner still
+blocks concurrent access.
+
 ## Message preview panel
 
 `preview_message` is available in every mode and only constructs a draft:

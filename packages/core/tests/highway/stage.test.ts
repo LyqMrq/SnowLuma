@@ -12,6 +12,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { stageSourceToDisk, sweepStagedUploads, STAGE_DIR } from '@snowluma/protocol/highway/stage';
 import { pathToFileURL } from 'url';
+import { createFileSymlinkOrSkip } from '../../../../tools/test-filesystem.mjs';
 
 const originalFetch = globalThis.fetch;
 let scratch: string;
@@ -190,12 +191,12 @@ describe('stageSourceToDisk — local files', () => {
         }
     });
 
-    it('resolves a symlink to its target but keeps the symlink basename', async () => {
+    it('resolves a symlink to its target but keeps the symlink basename', async (context) => {
         const target = path.join(scratch, 'real-xyz.tmp');
         const linkPath = path.join(scratch, 'friendly.mp4');
         const data = Buffer.from('symlinked content');
         fs.writeFileSync(target, data);
-        fs.symlinkSync(target, linkPath);
+        createFileSymlinkOrSkip(target, linkPath, (reason) => context.skip(reason));
         const staged = await stageSourceToDisk(linkPath, 1 << 20);
 
         try {

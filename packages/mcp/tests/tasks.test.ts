@@ -9,7 +9,6 @@ import {
     rename,
     rm,
     stat,
-    symlink,
     writeFile,
 } from 'node:fs/promises';
 import { tmpdir, hostname } from 'node:os';
@@ -25,6 +24,7 @@ import { PersistentTasks, installTaskHandlers, supportsTasks, TASK_EXTENSION } f
 import { makeHttpClient, type ActionClient } from '../src/client';
 import { callTool } from '../src/tools';
 import { createMcpServer } from '../src/server-factory';
+import { createFileSymlinkOrSkip } from '../../../tools/test-filesystem.mjs';
 
 const scopeId = 'a'.repeat(64);
 const cleanup: Array<() => Promise<void>> = [];
@@ -377,15 +377,23 @@ describe('task storage boundary', () => {
         );
     });
 
-    it('fails clearly on corrupt records and symlinks', async () => {
+    it('fails clearly on corrupt records', async () => {
         const dir = await directory();
         const tasks = await openTasks(dir);
         await tasks.close();
         const file = path.join(dir, `${randomUUID()}.task.json`);
         await writeFile(file, '{broken', { mode: 0o600 });
         await expect(PersistentTasks.open(dir, { scopeId })).rejects.toThrow();
-        await rm(file);
-        await symlink(path.join(dir, 'scope.json'), file);
+    });
+
+    it('rejects symbolic links instead of loading a task record', async (context) => {
+        const dir = await directory();
+        const tasks = await openTasks(dir);
+        await tasks.close();
+        const file = path.join(dir, `${randomUUID()}.task.json`);
+        createFileSymlinkOrSkip(path.join(dir, 'scope.json'), file, (reason) =>
+            context.skip(reason),
+        );
         await expect(PersistentTasks.open(dir, { scopeId })).rejects.toThrow(
             'private regular file',
         );

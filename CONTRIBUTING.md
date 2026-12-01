@@ -216,6 +216,8 @@ Prettier，并按需开启保存时格式化。
 - 测试要描述行为，不要测实现细节。`it('should call internal foo')` 这种是反例。
 - 涉及 IO / 时序 / 外部进程的，用现有的 fake/stub 模式，参考 `packages/onebot/tests/` 中的 Bridge 测试替身。
 - PR 自动检查的隔离回归可运行 `pnpm test:workflows`；`pnpm test` 已包含此检查，不需要创建真实 PR 来测试自动关闭。
+- 文件系统 fixture 应创建自己的临时文件，不依赖 `/etc/passwd` 等本机路径。目录链接在 Windows 上用 `junction`，其他平台用 `dir`。文件 symlink 可使用 [`tools/test-filesystem.mjs`](tools/test-filesystem.mjs)：仅在 Windows 实际创建返回 `EPERM` 时明确跳过该用例，其他错误仍失败；要覆盖这些用例，请在已具备符号链接权限或开启开发者模式的环境重跑，不要把 skipped 报为 passed。
+- POSIX 权限位仅在 POSIX 上断言，同时在所有平台检查实现请求的 chmod 操作；Windows chmod 不等于 ACL 限制。Windows 上 Node 的 `process.kill(pid, 'SIGTERM')` 是强制终止，应验证重启恢复死进程租约；优雅清理另用 stdin EOF 验证。
 
 ### 文档
 

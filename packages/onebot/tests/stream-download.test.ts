@@ -2,6 +2,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { ApiHandler, type ApiActionContext } from '../src/api-handler';
 import { __test } from '../src/actions/stream-download';
 import { STREAM_DOWNLOAD_DIR, __test as fileTest } from '../src/actions/stream-file';
@@ -108,21 +110,34 @@ describe('download_file_stream (local, fenced)', () => {
     });
 
     it('refuses an arbitrary local path outside the stream root [arbitrary-read guard]', async () => {
-        await expect(
-            __test.resolveDownload('/etc/passwd', {} as ApiActionContext, 'auto', 65536),
-        ).rejects.toThrow(/restricted to the stream temp/i);
-        await expect(
-            __test.resolveDownload('file:///etc/hosts', {} as ApiActionContext, 'auto', 65536),
-        ).rejects.toThrow(/restricted to the stream temp/i);
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-download-outside-'));
+        const outside = path.join(directory, 'private.txt');
+        const secret = 'outside fixture must never be streamed';
+        fs.writeFileSync(outside, secret);
 
-        // and end-to-end the dispatch surfaces it as an error frame, not a leak
-        const h = new ApiHandler({} as ApiActionContext);
-        const frames: string[] = [];
-        await h.processStreamRequest(
-            JSON.stringify({ action: 'download_file_stream', params: { file: '/etc/passwd' } }),
-            (j) => frames.push(j),
-        );
-        expect(parse(frames).at(-1)).toMatchObject({ status: 'failed', data: { type: 'error' } });
+        try {
+            for (const target of [outside, pathToFileURL(outside).href]) {
+                await expect(
+                    __test.resolveDownload(target, {} as ApiActionContext, 'auto', 65536),
+                ).rejects.toThrow(/restricted to the stream temp/i);
+
+                // Exercise the real dispatch too; an error, never file contents.
+                const h = new ApiHandler({} as ApiActionContext);
+                const frames: string[] = [];
+                await h.processStreamRequest(
+                    JSON.stringify({ action: 'download_file_stream', params: { file: target } }),
+                    (j) => frames.push(j),
+                );
+                expect(parse(frames).at(-1)).toMatchObject({
+                    status: 'failed',
+                    data: { type: 'error' },
+                });
+                expect(frames.join('')).not.toContain(secret);
+                expect(frames.join('')).not.toContain(Buffer.from(secret).toString('base64'));
+            }
+        } finally {
+            fs.rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     it('protects a local stream file from cleanup while it is being downloaded', async () => {

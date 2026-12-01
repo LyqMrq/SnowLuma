@@ -610,10 +610,29 @@ describe('published stdio entry', () => {
             });
             await pendingStarted.promise;
             await first.close(shutdown === 'SIGTERM' ? shutdown : undefined);
-            expect(readdirSync(taskDirectory).filter((file) => file.startsWith('.lease-'))).toEqual(
-                [],
+            const abandonedLeases = readdirSync(taskDirectory).filter((file) =>
+                file.startsWith('.lease-'),
             );
+
+            // Windows process.kill(SIGTERM) terminates the process immediately;
+            // Node cannot run its signal handler there. Test crash recovery, not
+            // a graceful-shutdown guarantee the OS cannot provide.
+            if (shutdown === 'SIGTERM' && process.platform === 'win32') {
+                expect(abandonedLeases).toHaveLength(1);
+            } else {
+                expect(abandonedLeases).toEqual([]);
+            }
+
             const second = await open();
+            const currentLeases = readdirSync(taskDirectory).filter((file) =>
+                file.startsWith('.lease-'),
+            );
+            expect(currentLeases).toHaveLength(1);
+
+            for (const lease of abandonedLeases) {
+                expect(currentLeases).not.toContain(lease);
+            }
+
             expect(await second.request('tasks/get', { taskId: completedId })).toMatchObject({
                 status: 'completed',
             });

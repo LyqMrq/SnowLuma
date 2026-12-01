@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { createFileSymlinkOrSkip } from '../../../tools/test-filesystem.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -592,30 +593,40 @@ describe('makeHttpClient — OneBot HTTP wiring', () => {
         );
     });
 
-    it('realpaths upload inputs and rejects a symlink that escapes the configured upload root', async () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-mcp-root-'));
-        const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-mcp-outside-'));
-        tempDirs.push(root, outside);
-        const outsideFile = path.join(outside, 'secret.txt');
-        const link = path.join(root, 'escape.txt');
-        fs.writeFileSync(outsideFile, 'secret');
-        fs.symlinkSync(outsideFile, link);
-        let fetchCalls = 0;
-        const fakeFetch = (async () => {
-            fetchCalls++;
-            throw new Error('fetch must not run');
-        }) as unknown as typeof fetch;
-        const client = makeHttpClient({
-            endpoint: 'http://127.0.0.1:9999/',
-            fetch: fakeFetch,
-            uploadRoot: root,
-        });
+    it.for(['file', 'directory'] as const)(
+        'realpaths upload inputs and rejects a %s symlink that escapes the configured upload root',
+        async (kind, context) => {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-mcp-root-'));
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-mcp-outside-'));
+            tempDirs.push(root, outside);
+            const outsideFile = path.join(outside, 'secret.txt');
+            const link = path.join(root, 'escape');
+            fs.writeFileSync(outsideFile, 'secret');
 
-        await expect(
-            client.callStream('upload_file_stream', {}, { inputFile: link }),
-        ).rejects.toThrow(/upload_file_stream.*resolve input.*outside.*upload root/i);
-        expect(fetchCalls).toBe(0);
-    });
+            if (kind === 'file') {
+                createFileSymlinkOrSkip(outsideFile, link, (reason) => context.skip(reason));
+            } else {
+                fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+            }
+
+            const input = kind === 'file' ? link : path.join(link, 'secret.txt');
+            let fetchCalls = 0;
+            const fakeFetch = (async () => {
+                fetchCalls++;
+                throw new Error('fetch must not run');
+            }) as unknown as typeof fetch;
+            const client = makeHttpClient({
+                endpoint: 'http://127.0.0.1:9999/',
+                fetch: fakeFetch,
+                uploadRoot: root,
+            });
+
+            await expect(
+                client.callStream('upload_file_stream', {}, { inputFile: input }),
+            ).rejects.toThrow(/upload_file_stream.*resolve input.*outside.*upload root/i);
+            expect(fetchCalls).toBe(0);
+        },
+    );
 
     it('uploads an allowed MCP-host file in fixed chunks and returns a base64-free summary', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-mcp-root-'));
